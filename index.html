@@ -1,0 +1,306 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Work Block Timer</title>
+  <style>
+    /* ===== Page ===== */
+    :root {
+      --bg: #1e1e1e;        /* dark charcoal */
+      --panel: #2a2a2a;
+      --text: #ececec;
+      --muted: #b5b5b5;
+      --amber: #ffb000;     /* warm amber */
+      --error: #ff8a80;
+      --border: #555555;
+    }
+
+    * {
+      box-sizing: border-box;
+    }
+
+    body {
+      margin: 0;
+      min-height: 100vh;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      padding: 1.25rem;
+      background: var(--bg);
+      color: var(--text);
+      font-family: system-ui, -apple-system, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+      font-size: 1.0625rem;
+      line-height: 1.5;
+    }
+
+    main {
+      width: 100%;
+      max-width: 26rem;
+      text-align: center;
+    }
+
+    h1 {
+      margin: 0 0 0.5rem;
+      font-size: 1.5rem;
+      font-weight: 600;
+    }
+
+    /* ===== Countdown ===== */
+    .display {
+      margin: 0.5rem 0 1rem;
+      color: var(--amber);
+      font-family: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
+      font-size: clamp(4rem, 22vw, 6.5rem);
+      font-weight: 700;
+      font-variant-numeric: tabular-nums;   /* digits don't jump around */
+      line-height: 1;
+      letter-spacing: 0.02em;
+    }
+
+    /* ===== Message ===== */
+    .message {
+      min-height: 2.75rem;    /* room for the big "Time's up!" so the page doesn't jump */
+      margin: 0 0 1.25rem;
+      font-weight: 600;
+    }
+
+    .message.is-error {
+      color: var(--error);
+    }
+
+    .message.is-done {
+      color: var(--amber);
+      font-size: 1.75rem;
+    }
+
+    /* ===== Form ===== */
+    form {
+      padding: 1.25rem;
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      background: var(--panel);
+    }
+
+    .fields {
+      display: flex;
+      gap: 1rem;
+      margin-bottom: 1.25rem;
+    }
+
+    .field {
+      flex: 1;
+      text-align: left;
+    }
+
+    label {
+      display: block;
+      margin-bottom: 0.375rem;
+      font-weight: 600;
+    }
+
+    input {
+      width: 100%;
+      min-height: 48px;
+      padding: 0.5rem 0.75rem;
+      border: 2px solid var(--border);
+      border-radius: 6px;
+      background: var(--bg);
+      color: var(--text);
+      font: inherit;
+      font-size: 1.25rem;
+    }
+
+    input[aria-invalid="true"] {
+      border-color: var(--error);
+    }
+
+    input:disabled {
+      opacity: 0.6;
+    }
+
+    .hint {
+      margin: 0 0 1.25rem;
+      color: var(--muted);
+      font-size: 0.9375rem;
+      text-align: left;
+    }
+
+    /* ===== Buttons ===== */
+    .buttons {
+      display: flex;
+      gap: 1rem;
+    }
+
+    button {
+      flex: 1;
+      min-height: 48px;
+      padding: 0.625rem 1rem;
+      border: 2px solid var(--amber);
+      border-radius: 6px;
+      font: inherit;
+      font-weight: 700;
+      cursor: pointer;
+    }
+
+    .start-btn {
+      background: var(--amber);
+      color: #1e1e1e;
+    }
+
+    .reset-btn {
+      background: transparent;
+      color: var(--amber);
+    }
+
+    button:disabled {
+      opacity: 0.5;
+      cursor: not-allowed;
+    }
+
+    /* Clear outline for keyboard users */
+    input:focus-visible,
+    button:focus-visible {
+      outline: 3px solid var(--amber);
+      outline-offset: 3px;
+    }
+  </style>
+</head>
+<body>
+  <main>
+    <h1>Work Block Timer</h1>
+
+    <p id="display" class="display" role="timer" aria-label="Time left">25:00</p>
+    <p id="message" class="message" role="status"></p>
+
+    <form id="timer-form" novalidate>
+      <div class="fields">
+        <div class="field">
+          <label for="minutes">Minutes</label>
+          <input type="text" id="minutes" name="minutes" inputmode="numeric" autocomplete="off" value="25" aria-describedby="hint">
+        </div>
+        <div class="field">
+          <label for="seconds">Seconds</label>
+          <input type="text" id="seconds" name="seconds" inputmode="numeric" autocomplete="off" value="0" aria-describedby="hint">
+        </div>
+      </div>
+      <p id="hint" class="hint">Whole numbers only. Seconds go from 0 to 59.</p>
+      <div class="buttons">
+        <button type="submit" id="start-btn" class="start-btn">Start</button>
+        <button type="button" id="reset-btn" class="reset-btn">Reset</button>
+      </div>
+    </form>
+  </main>
+
+  <script>
+    // ===== Work Block Timer =====
+
+    const START_MINUTES = 25;
+    const MAX_MINUTES = 999;
+
+    const display = document.querySelector('#display');
+    const message = document.querySelector('#message');
+    const form = document.querySelector('#timer-form');
+    const minutesInput = document.querySelector('#minutes');
+    const secondsInput = document.querySelector('#seconds');
+    const startButton = document.querySelector('#start-btn');
+    const resetButton = document.querySelector('#reset-btn');
+
+    // The running timer is kept in this object so Start and Reset can share it.
+    const timer = { intervalId: null, endTime: 0 };
+
+    function formatTime(totalSeconds) {
+      const mins = Math.floor(totalSeconds / 60);
+      const secs = totalSeconds % 60;
+      return `${String(mins).padStart(2, '0')}:${String(secs).padStart(2, '0')}`;
+    }
+
+    function showMessage(text, type) {
+      message.textContent = text;
+      message.className = type ? `message is-${type}` : 'message';
+    }
+
+    function setRunning(isRunning) {
+      startButton.disabled = isRunning;
+      minutesInput.disabled = isRunning;
+      secondsInput.disabled = isRunning;
+    }
+
+    function stopTimer() {
+      clearInterval(timer.intervalId);
+      timer.intervalId = null;
+      setRunning(false);
+    }
+
+    // Checks one box. Returns an error message, or '' if the box is OK.
+    function checkField(text, name, max) {
+      if (text === '') {
+        return `Enter the ${name}.`;
+      }
+      if (text.startsWith('-')) {
+        return `The ${name} can\u2019t be negative.`;
+      }
+      if (text.includes('.') || text.includes(',')) {
+        return `Use a whole number for the ${name}, no decimals.`;
+      }
+      if (!/^\d+$/.test(text)) {
+        return `Use only numbers for the ${name}.`;
+      }
+      if (Number(text) > max) {
+        return `The ${name} must be ${max} or less.`;
+      }
+      return '';
+    }
+
+    function tick() {
+      // Work out the time left from the clock, so the countdown doesn't drift.
+      const secondsLeft = Math.max(0, Math.ceil((timer.endTime - Date.now()) / 1000));
+      display.textContent = formatTime(secondsLeft);
+
+      if (secondsLeft === 0) {
+        stopTimer();
+        showMessage('Time’s up!', 'done');
+      }
+    }
+
+    form.addEventListener('submit', (event) => {
+      event.preventDefault();
+
+      const minutesText = minutesInput.value.trim();
+      const secondsText = secondsInput.value.trim();
+      const minutesError = checkField(minutesText, 'minutes', MAX_MINUTES);
+      const secondsError = checkField(secondsText, 'seconds', 59);
+      const isZero = !minutesError && !secondsError && Number(minutesText) === 0 && Number(secondsText) === 0;
+
+      // Mark the box (or boxes) with the problem.
+      minutesInput.setAttribute('aria-invalid', String(Boolean(minutesError) || isZero));
+      secondsInput.setAttribute('aria-invalid', String(Boolean(secondsError) || isZero));
+
+      const error = minutesError || secondsError || (isZero ? 'Enter a time longer than zero.' : '');
+      if (error) {
+        showMessage(error, 'error');
+        (secondsError && !minutesError ? secondsInput : minutesInput).focus();
+        return;
+      }
+
+      const totalSeconds = Number(minutesText) * 60 + Number(secondsText);
+      timer.endTime = Date.now() + totalSeconds * 1000;
+      display.textContent = formatTime(totalSeconds);
+      showMessage('', '');
+      setRunning(true);
+      resetButton.focus();   // Start and the boxes are locked now, so keep keyboard focus on a button that works
+      timer.intervalId = setInterval(tick, 250);
+    });
+
+    resetButton.addEventListener('click', () => {
+      stopTimer();
+      minutesInput.value = String(START_MINUTES);
+      secondsInput.value = '0';
+      minutesInput.setAttribute('aria-invalid', 'false');
+      secondsInput.setAttribute('aria-invalid', 'false');
+      display.textContent = formatTime(START_MINUTES * 60);
+      showMessage('', '');
+    });
+  </script>
+</body>
+</html>

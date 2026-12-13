@@ -129,13 +129,14 @@
     /* ===== Buttons ===== */
     .buttons {
       display: flex;
-      gap: 1rem;
+      flex-wrap: wrap;      /* on very narrow phones the buttons wrap instead of squeezing */
+      gap: 0.75rem;
     }
 
     button {
-      flex: 1;
+      flex: 1 1 5.5rem;
       min-height: 48px;
-      padding: 0.625rem 1rem;
+      padding: 0.625rem 0.75rem;
       border: 2px solid var(--amber);
       border-radius: 6px;
       font: inherit;
@@ -148,6 +149,7 @@
       color: #1e1e1e;
     }
 
+    .pause-btn,
     .reset-btn {
       background: transparent;
       color: var(--amber);
@@ -187,6 +189,7 @@
       <p id="hint" class="hint">Whole numbers only. Seconds go from 0 to 59.</p>
       <div class="buttons">
         <button type="submit" id="start-btn" class="start-btn">Start</button>
+        <button type="button" id="pause-btn" class="pause-btn" disabled>Pause</button>
         <button type="button" id="reset-btn" class="reset-btn">Reset</button>
       </div>
     </form>
@@ -204,10 +207,12 @@
     const minutesInput = document.querySelector('#minutes');
     const secondsInput = document.querySelector('#seconds');
     const startButton = document.querySelector('#start-btn');
+    const pauseButton = document.querySelector('#pause-btn');
     const resetButton = document.querySelector('#reset-btn');
 
-    // The running timer is kept in this object so Start and Reset can share it.
-    const timer = { intervalId: null, endTime: 0 };
+    // The timer's state is kept in this object so Start, Pause, Resume and Reset can share it.
+    // remainingMs is the time left, saved when you pause.
+    const timer = { intervalId: null, endTime: 0, remainingMs: 0, isPaused: false };
 
     function formatTime(totalSeconds) {
       const mins = Math.floor(totalSeconds / 60);
@@ -220,16 +225,32 @@
       message.className = type ? `message is-${type}` : 'message';
     }
 
-    function setRunning(isRunning) {
-      startButton.disabled = isRunning;
-      minutesInput.disabled = isRunning;
-      secondsInput.disabled = isRunning;
+    // Locks Start and the boxes while a work block is going (running or paused).
+    function setActive(isActive) {
+      startButton.disabled = isActive;
+      minutesInput.disabled = isActive;
+      secondsInput.disabled = isActive;
+      pauseButton.disabled = !isActive;
+    }
+
+    function setPauseLabel(isPaused) {
+      pauseButton.textContent = isPaused ? 'Resume' : 'Pause';
+    }
+
+    // Starts counting toward timer.endTime. Clears any old interval first,
+    // so there is never more than one running.
+    function startInterval() {
+      clearInterval(timer.intervalId);
+      timer.intervalId = setInterval(tick, 100);   // checks 10 times a second, so the display is never more than 0.1 s late
     }
 
     function stopTimer() {
       clearInterval(timer.intervalId);
       timer.intervalId = null;
-      setRunning(false);
+      timer.isPaused = false;
+      timer.remainingMs = 0;
+      setPauseLabel(false);
+      setActive(false);
     }
 
     // Checks one box. Returns an error message, or '' if the box is OK.
@@ -287,9 +308,28 @@
       timer.endTime = Date.now() + totalSeconds * 1000;
       display.textContent = formatTime(totalSeconds);
       showMessage('', '');
-      setRunning(true);
-      resetButton.focus();   // Start and the boxes are locked now, so keep keyboard focus on a button that works
-      timer.intervalId = setInterval(tick, 250);
+      setActive(true);
+      pauseButton.focus();   // Start and the boxes are locked now, so keep keyboard focus on a button that works
+      startInterval();
+    });
+
+    pauseButton.addEventListener('click', () => {
+      if (timer.isPaused) {
+        // Resume: count down from the time that was left.
+        timer.endTime = Date.now() + timer.remainingMs;
+        timer.isPaused = false;
+        setPauseLabel(false);
+        showMessage('', '');
+        startInterval();
+      } else {
+        // Pause: stop the interval and save the time left. The display stays as it is.
+        clearInterval(timer.intervalId);
+        timer.intervalId = null;
+        timer.remainingMs = Math.max(0, timer.endTime - Date.now());
+        timer.isPaused = true;
+        setPauseLabel(true);
+        showMessage('Paused', '');
+      }
     });
 
     resetButton.addEventListener('click', () => {
